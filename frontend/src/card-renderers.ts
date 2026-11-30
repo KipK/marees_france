@@ -16,6 +16,7 @@ import {
   GetHarborMinDepthResponseData
 } from './types';
 import { localizeCard } from './localize';
+import { toLocalDateString, parseLocalDate } from './utils';
 import { CalendarDialogManager } from './calendar-dialog'; // For opening dialog
 
 // Interface for the card instance properties and methods that renderers need.
@@ -65,7 +66,7 @@ export function renderNextTideStatus(card: CardInstanceForRenderers, nextTideInf
     const coefClass = coef >= 100 ? 'warning-coef' : '';
     detailParts.push(html`<span class="${coefClass}">Coef. ${coef}</span>`);
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateString();
   if (card._waterTempData && !("error" in card._waterTempData) && card._waterTempData[today] && card._waterTempData[today][0]) {
     detailParts.push(`${card._waterTempData[today][0].temp.toFixed(1)} °C`);
   }
@@ -108,7 +109,7 @@ export function renderNextTideStatus(card: CardInstanceForRenderers, nextTideInf
  * @returns A TemplateResult for the day tab.
  */
 export function renderDayTab(card: CardInstanceForRenderers, date: string, locale: string): TemplateResult {
-  const d = new Date(date);
+  const d = parseLocalDate(date);
   const dayLabel = d.toLocaleDateString(locale, { weekday: 'short' }).toUpperCase();
   const dateLabel = d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' });
   return html`

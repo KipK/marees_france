@@ -4,6 +4,7 @@
 
 import { HomeAssistant, MareesFranceCardConfig, GetWaterLevelsResponseData, GetTidesDataResponseData, GetCoefficientsDataResponseData, GetHarborMinDepthResponseData } from './types';
 import { localizeCard } from './localize';
+import { toLocalDateString } from './utils';
 
 // Define an interface for the card instance properties and methods
 // that setCardConfig needs to access. This helps avoid circular dependencies
@@ -48,8 +49,7 @@ export function setCardConfig(
   card.config = newConfig; // Assign the validated config to the card instance
 
   // Initialize state properties on the card instance
-  const today = new Date();
-  card._selectedDay = today.toISOString().slice(0, 10);
+  card._selectedDay = toLocalDateString();
   card._waterLevels = null;
   card._tideData = null;
   card._coefficientsData = null;

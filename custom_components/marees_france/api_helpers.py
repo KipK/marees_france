@@ -619,11 +619,12 @@ async def _async_store_harbor_min_depth(
         )
         return False
     try:
-        cache: dict[str, dict[str, Any]] = await store.async_load() or {}
-        harbor_cache = cache.setdefault(harbor_id, {})
-        harbor_cache["harborMinDepth"] = min_depth
-
-        await store.async_save(cache)
+        locks = hass.data.setdefault(f"{DOMAIN}_cache_locks", {})
+        async with locks.setdefault(store.key, asyncio.Lock()):
+            cache: dict[str, dict[str, Any]] = await store.async_load() or {}
+            harbor_cache = cache.setdefault(harbor_id, {})
+            harbor_cache["harborMinDepth"] = min_depth
+            await store.async_save(cache)
         _LOGGER.debug(
             "Marées France Helper: Cached new harbor min depth data %s for %s",
             cache,

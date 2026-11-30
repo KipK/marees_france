@@ -1,5 +1,6 @@
 import { SVG, Svg, Element as SvgElement, Circle, G, Rect, Text, Path, Line } from '@svgdotjs/svg.js';
 import { localizeCard } from './localize';
+import { toLocalDateString } from './utils';
 import {
   HomeAssistant,
   GetTidesDataResponseData,
@@ -361,7 +362,7 @@ export class GraphRenderer {
     if (this.curveMinMinutes <= currentMinutes && currentMinutes <= this.curveMaxMinutes) {
       currentDepth = this._interpolateHeight(currentMinutes); //Compute current depth
 
-      if (selectedDay === now.toISOString().slice(0, 10) && currentDepth !== null) {
+      if (selectedDay === toLocalDateString(now) && currentDepth !== null) {
         //If selected day == current : compute current temp & TimeMarkerData position.
         const t = this._interpolateWaterTemp(currentMinutes);
         this.currentTimeMarkerData = { x: this._timeToX(currentMinutes), y: this._heightToY(currentDepth), timeStr: now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }), heightStr: currentDepth.toFixed(2), totalMinutes: currentMinutes, height: currentDepth, water_temp: t ?? undefined };

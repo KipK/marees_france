@@ -7,6 +7,37 @@ import {
 } from './types.js';
 
 /**
+ * Formats a date as YYYY-MM-DD in the browser's local time zone.
+ * `toISOString()` must not be used for this: it gives the UTC date, which is
+ * the previous (or next) day around midnight.
+ */
+export function toLocalDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Parses a YYYY-MM-DD string as local midnight.
+ * `new Date('YYYY-MM-DD')` would give UTC midnight, i.e. the previous day in
+ * time zones west of UTC.
+ */
+export function parseLocalDate(dateStr: string): Date {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/**
+ * Returns the local YYYY-MM-DD date `offset` days after `date`.
+ */
+export function addDaysLocal(date: Date, offset: number): string {
+  const shifted = new Date(date);
+  shifted.setDate(shifted.getDate() + offset);
+  return toLocalDateString(shifted);
+}
+
+/**
  * Helper function to get localized weekday abbreviation (3 letters).
  * Ensures the abbreviation is 3 letters long and handles locale differences.
  * @param dayIndex The day index (0 = Monday, 1 = Tuesday, ..., 6 = Sunday).
@@ -65,14 +96,10 @@ export function getNextTideStatus(
   const tideData = tideServiceData as GetTidesDataResponseData;
 
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = toLocalDateString(now);
   // Look ahead 2 days to ensure we capture the next tide even if it's early tomorrow
-  const tomorrowStr = new Date(new Date(now).setDate(now.getDate() + 1))
-    .toISOString()
-    .slice(0, 10);
-  const dayAfterTomorrowStr = new Date(new Date(now).setDate(now.getDate() + 2))
-    .toISOString()
-    .slice(0, 10);
+  const tomorrowStr = addDaysLocal(now, 1);
+  const dayAfterTomorrowStr = addDaysLocal(now, 2);
 
   // Helper function to parse the new array format for a given date
   const parseTidesForDate = (dateStr: string): ParsedTideEvent[] => {

@@ -1,7 +1,7 @@
 import { LitElement, html, PropertyValues, TemplateResult, nothing } from 'lit';
 import { customElement, state, property } from 'lit/decorators.js';
 import { localizeCard } from './localize';
-import { getNextTideStatus } from './utils';
+import { getNextTideStatus, toLocalDateString, addDaysLocal } from './utils';
 import {
   HomeAssistant,
   MareesFranceCardConfig,
@@ -75,10 +75,11 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
   private _backendVersion: string | null = null;
   private _versionCheckDone: boolean = false;
   private _updateIntervalId: ReturnType<typeof setInterval> | null = null;
+  private _lastKnownToday: string = toLocalDateString();
 
   constructor() {
     super();
-    this._selectedDay = new Date().toISOString().slice(0, 10);
+    this._selectedDay = toLocalDateString();
     this._dataManager = new DataManager(this);
     this._calendarDialogManager = new CalendarDialogManager(this);
     this._graphInteractionManager = new GraphInteractionManager(this);
@@ -122,11 +123,9 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
     this._checkVersion();
     // Popstate listener for calendar is now handled by CalendarDialogManager.
 
-    // Set up periodic updates (every 60 seconds) to refresh the graph's current time marker
+    // Periodic tick (every 60 seconds): time marker, day rollover, error recovery
     if (!this._updateIntervalId) {
-      this._updateIntervalId = setInterval(() => {
-        this._now = Date.now();
-      }, 60000);
+      this._updateIntervalId = setInterval(() => this._onTick(), 60000);
     }
   }
 
@@ -140,6 +139,28 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
     if (this._updateIntervalId) {
       clearInterval(this._updateIntervalId);
       this._updateIntervalId = null;
+    }
+  }
+
+  /**
+   * Runs every minute. Moves the "now" marker, rolls the card over to the new
+   * day after midnight (a dashboard can stay open for days), and retries after
+   * a tide data error, e.g. right after setup when the integration has not
+   * fetched anything from SHOM yet.
+   */
+  private _onTick(): void {
+    this._now = Date.now();
+    const today = toLocalDateString();
+    if (today !== this._lastKnownToday) {
+      this._lastKnownToday = today;
+      if (this._selectedDay < today) {
+        this._selectedDay = today;
+      }
+      this._dataManager?.fetchData();
+      return;
+    }
+    if (this._tideData && 'error' in this._tideData && !this._isLoadingTides) {
+      this._dataManager?.retryAfterError();
     }
   }
 
@@ -175,7 +196,7 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
     // Update Device Name if hass or config changed
     if (hassChanged || configChanged) {
       this._dataManager?.updateDeviceName();
-      this._dataManager?.fetchHarborMinDepth();
+      this._dataManager?.refreshHarborMinDepthIfChanged();
     }
 
     // Trigger Graph Draw on relevant data changes
@@ -373,7 +394,7 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
           ${renderHeader(this)}
           <div class="card-content">
             ${this._isLoadingTides || this._isInitialLoading
-          ? html`<div class="loader">Loading tide data...</div>`
+          ? html`<div class="loader">${localizeCard('ui.card.marees_france.loading', this.hass)}</div>`
           : html`<div class="warning">${localizeCard('ui.card.marees_france.no_tide_data', this.hass)}</div>`}
           </div>
         </ha-card>
@@ -385,11 +406,7 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
     const nextTideInfo: NextTideStatus | null = getNextTideStatus(tideDataForStatus, this.hass);
     const locale = this.hass.language || 'en';
     const today = new Date();
-    const dayLabels = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(today);
-      d.setDate(today.getDate() + i);
-      return d.toISOString().slice(0, 10);
-    });
+    const dayLabels = Array.from({ length: 7 }, (_, i) => addDaysLocal(today, i));
 
     return html`
       <ha-card>

@@ -164,3 +164,14 @@ async def test_number_updates_on_new_data(
             new_mock_data["harborMinDepth"]
             == cache.setdefault("BREST", {})["harborMinDepth"]
         )
+
+
+async def test_initial_min_depth_is_stored_on_first_setup(
+    hass: HomeAssistant,
+    setup_integration_entry: MockConfigEntry,
+) -> None:
+    """The depth from the config flow must reach the store the card reads."""
+    coordinator = hass.data[DOMAIN][setup_integration_entry.entry_id]
+    cache = await coordinator.harborMinDepth_store.async_load()
+    assert cache["BREST"]["harborMinDepth"] == 2.5
+    assert float(hass.states.get("number.brest_minimum_depth").state) == 2.5

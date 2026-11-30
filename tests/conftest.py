@@ -270,6 +270,7 @@ class _FakeStore:
 
     def __init__(self, data: dict[str, Any] | None = None) -> None:
         self._data = data
+        self.key = f"fake_store_{id(self)}"
 
     async def async_load(self) -> dict[str, Any] | None:
         """Return the stored data."""

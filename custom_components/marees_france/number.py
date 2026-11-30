@@ -99,14 +99,18 @@ class MareesFranceDepthToBoatNumber(
         await super().async_added_to_hass()
 
         state = await self.async_get_last_state()
-        if state is not None and state.state != "unavailable":
-            await self.async_set_native_value(float(state.state))
-
-    async def async_update_coordinator(self, value: float) -> bool:
-        await self.coordinator._async_update_from_number(self.unique_id, value)
-        return True
+        if state is not None:
+            try:
+                self._attr_native_value = float(state.state)
+            except ValueError:
+                pass  # unknown/unavailable: keep the value from the config entry
+        # Always persist: the card reads the depth from storage, including on the
+        # first setup when there is no state to restore yet.
+        await self.async_set_native_value(self._attr_native_value)
 
     async def async_set_native_value(self, value: float) -> None:
+        # Store before publishing the state: the card refetches the stored depth
+        # when it sees this entity's state change.
+        await self.coordinator._async_update_from_number(self.unique_id, float(value))
         self._attr_native_value = value
         self.async_write_ha_state()
-        await self.async_update_coordinator(value)

@@ -41,6 +41,8 @@ export interface CardTranslationKeys {
   tide_at_time: string;
   chart_js_missing: string;
   open_calendar: string;
+  toggle_graph: string;
+  loading: string;
   coefficient_calendar_title: string;
   previous_month: string;
   next_month: string;
@@ -105,6 +107,8 @@ export const translations: TranslationStructure = {
           chart_js_missing:
             'Error: Chart.js library not loaded. Please add it as a frontend resource in Home Assistant.',
           open_calendar: 'Open coefficient calendar', // [NEW]
+          toggle_graph: 'Show or hide the tide graph',
+          loading: 'Loading...',
           coefficient_calendar_title: 'Tide Coefficients', // [NEW]
           previous_month: 'Previous month', // [NEW]
           next_month: 'Next month', // [NEW]
@@ -160,6 +164,8 @@ export const translations: TranslationStructure = {
           chart_js_missing:
             "Erreur : Librairie Chart.js non chargée. Veuillez l'ajouter comme ressource frontend dans Home Assistant.",
           open_calendar: 'Ouvrir le calendrier des coefficients', // [NEW]
+          toggle_graph: 'Afficher ou masquer le graphique des marées',
+          loading: 'Chargement...',
           coefficient_calendar_title: 'Coefficients de Marée', // [NEW]
           previous_month: 'Mois précédent', // [NEW]
           next_month: 'Mois suivant', // [NEW]

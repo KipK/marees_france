@@ -16,6 +16,7 @@ import {
   GetHarborMinDepthResponseData,
 } from "./types";
 import { localizeCard } from './localize';
+import { toLocalDateString } from './utils';
 
 // Interface for the card instance properties and methods DataManager needs.
 export interface CardInstanceForDataManager {
@@ -39,8 +40,17 @@ export interface CardInstanceForDataManager {
   requestUpdate: () => void;
 }
 
+/** Entity registry entry, as exposed in `hass.entities`. */
+interface EntityRegistryDisplayEntry {
+  device_id?: string;
+  platform?: string;
+}
+
 export class DataManager {
   private card: CardInstanceForDataManager;
+  private _minDepthDeviceId: string | null = null;
+  private _minDepthEntityId: string | null = null;
+  private _lastMinDepthState: string | undefined;
 
   constructor(cardInstance: CardInstanceForDataManager) {
     this.card = cardInstance;
@@ -227,7 +237,7 @@ export class DataManager {
     try {
       const today = new Date();
       const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-      const startDateStr = firstDayOfMonth.toISOString().slice(0, 10);
+      const startDateStr = toLocalDateString(firstDayOfMonth);
 
       const response = await this.callWebsocketCommand<GetCoefficientsDataResponseData>(
         'marees_france/get_coefficients_data',
@@ -307,6 +317,61 @@ export class DataManager {
     }
   }
 
+
+  /**
+   * Retries after a tide data error. Once tides load, reloads the other data,
+   * which failed for the same reason (e.g. an empty cache right after setup).
+   */
+  public async retryAfterError(): Promise<void> {
+    await this.fetchTideData();
+    const tides = this.card._tideData;
+    if (tides && !('error' in tides)) {
+      await Promise.all([
+        this.fetchWaterLevels(),
+        this.fetchCoefficientsData(),
+        this.fetchWaterTemp(),
+        this.fetchHarborMinDepth(),
+      ]);
+    }
+  }
+
+  /**
+   * Refetches the harbor min depth only when the device's min-depth number
+   * entity changes state. Home Assistant replaces `hass` on every state change
+   * of any entity, so refetching each time would flood the backend and redraw
+   * the graph constantly. `fetchData()` covers the initial load.
+   */
+  public refreshHarborMinDepthIfChanged(): void {
+    const deviceId = this.card.config?.device_id;
+    if (!this.card.hass || !deviceId) return;
+    if (deviceId !== this._minDepthDeviceId || !this._minDepthEntityId) {
+      this._minDepthDeviceId = deviceId;
+      this._minDepthEntityId = this.findMinDepthEntityId(deviceId);
+      this._lastMinDepthState = undefined;
+      if (!this._minDepthEntityId) return;
+    }
+    const state = this.card.hass.states[this._minDepthEntityId]?.state;
+    if (state === this._lastMinDepthState) return;
+    const firstSeen = this._lastMinDepthState === undefined;
+    this._lastMinDepthState = state;
+    if (!firstSeen) {
+      void this.fetchHarborMinDepth();
+    }
+  }
+
+  private findMinDepthEntityId(deviceId: string): string | null {
+    const entities = (this.card.hass.entities ?? {}) as Record<string, EntityRegistryDisplayEntry>;
+    for (const [entityId, entry] of Object.entries(entities)) {
+      if (
+        entityId.startsWith('number.') &&
+        entry?.platform === 'marees_france' &&
+        entry.device_id === deviceId
+      ) {
+        return entityId;
+      }
+    }
+    return null;
+  }
 
   private updateInitialLoadingFlag(): void {
     if (this.card._isInitialLoading && !this.card._isLoadingWater && !this.card._isLoadingTides && !this.card._isLoadingCoefficients && !this.card._isLoadingHarborMinDepth && !this.card._isLoadingWaterTemp) {

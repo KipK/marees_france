@@ -4,7 +4,7 @@ import {
   GetCoefficientsDataResponseData
 } from './types';
 import { localizeCard } from './localize';
-import { getWeekdayShort3Letters } from './utils';
+import { getWeekdayShort3Letters, parseLocalDate } from './utils';
 import { TemplateResult, html, nothing } from 'lit';
 import { DataManager } from './data-manager'; // May be needed to fetch data
 
@@ -238,7 +238,7 @@ export class CalendarDialogManager {
   }
 
   private _renderCalendarDialogContent(): TemplateResult {
-    if (this.card._isLoadingCoefficients) return html`<div class="dialog-loader">Loading...</div>`;
+    if (this.card._isLoadingCoefficients) return html`<div class="dialog-loader">${localizeCard('ui.card.marees_france.loading', this.card.hass)}</div>`;
 
     const coeffData = this.card._coefficientsData;
     if (coeffData && 'error' in coeffData && coeffData.error) {
@@ -309,8 +309,8 @@ export class CalendarDialogManager {
         const prevMonthYear = prevMonthDateObj.getFullYear(), prevMonthMonth = prevMonthDateObj.getMonth();
         const nextMonthYear = nextMonthDateObj.getFullYear(), nextMonthMonth = nextMonthDateObj.getMonth();
         try {
-            hasPrev = availableDates.some(dStr => { const d = new Date(dStr); return d.getFullYear() === prevMonthYear && d.getMonth() === prevMonthMonth; });
-            hasNext = availableDates.some(dStr => { const d = new Date(dStr); return d.getFullYear() === nextMonthYear && d.getMonth() === nextMonthMonth; });
+            hasPrev = availableDates.some(dStr => { const d = parseLocalDate(dStr); return d.getFullYear() === prevMonthYear && d.getMonth() === prevMonthMonth; });
+            hasNext = availableDates.some(dStr => { const d = parseLocalDate(dStr); return d.getFullYear() === nextMonthYear && d.getMonth() === nextMonthMonth; });
         } catch (e) { console.error("Error checking month data:", e); }
     }
     this._calendarHasPrevData = hasPrev;
