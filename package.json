@@ -10,5 +10,8 @@
   "devDependencies": {
     "tsx": "^4.23.15",
     "typedoc": "^0.28.20"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
