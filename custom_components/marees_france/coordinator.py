@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -44,8 +43,6 @@ from .const import (
     DOMAIN,
     NEAP_TIDE_THRESHOLD,
     SPRING_TIDE_THRESHOLD,
-    STATE_HIGH_TIDE,
-    STATE_LOW_TIDE,
     TIDE_HIGH,
     TIDE_LOW,
     PointData,
@@ -392,18 +389,6 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         water_level_data_for_parser = harbor_water_level_cache.get(today_str)
 
         try:
-            translations = await async_get_translations(
-                self.hass, self.hass.config.language, "entity", {DOMAIN}
-            )
-            translation_high = translations.get(
-                f"component.{DOMAIN}.entity.sensor.tides.state.{STATE_HIGH_TIDE}",
-                STATE_HIGH_TIDE.replace("_", " ").title(),
-            )
-            translation_low = translations.get(
-                f"component.{DOMAIN}.entity.sensor.tides.state.{STATE_LOW_TIDE}",
-                STATE_LOW_TIDE.replace("_", " ").title(),
-            )
-
             self.pointsData = await self._process_pointsData(
                 (water_level_data_for_parser or {}).get(today_str) or []
             )
@@ -418,8 +403,6 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 coeff_data_for_parser,
                 water_level_data_for_parser,
                 harbor_watertemp_cache,
-                translation_high,  # Though unused, kept for signature consistency
-                translation_low,  # Though unused, kept for signature consistency
             )
         except Exception as err:
             _LOGGER.exception(
@@ -510,8 +493,6 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         coeff_raw_data: dict[str, list[str]],
         water_level_raw_data: dict[str, list[list[str]]] | None,
         water_temp_raw_data: dict[str, list[dict[str, Any]]] | None,
-        _translation_high: str,  # Parameter kept for signature, but not used directly
-        _translation_low: str,  # Parameter kept for signature, but not used directly
     ) -> dict[str, Any]:
         """Parse raw tide, coefficient, and water level data into a structured format.
         This method takes the raw data fetched from the SHOM API (via cache)
@@ -532,8 +513,6 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                   `{date_str: [[timestamp_str, height_str], ...]}`.
                                   Can be None if not available.
             water_temp_raw_data: Raw water temperature data. Can be None.
-            _translation_high: Translation for "High Tide" (unused).
-            _translation_low: Translation for "Low Tide" (unused).
         Returns:
             A dictionary containing parsed and processed tide information.
         """

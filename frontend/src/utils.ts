@@ -97,7 +97,9 @@ export function getNextTideStatus(
 
   const now = new Date();
   const todayStr = toLocalDateString(now);
-  // Look ahead 2 days to ensure we capture the next tide even if it's early tomorrow
+  // Look back 1 day (last high tide before midnight) and ahead 2 days
+  // (next tide early tomorrow).
+  const yesterdayStr = addDaysLocal(now, -1);
   const tomorrowStr = addDaysLocal(now, 1);
   const dayAfterTomorrowStr = addDaysLocal(now, 2);
 
@@ -151,6 +153,7 @@ export function getNextTideStatus(
 
   // Combine and sort all valid tides
   const allRelevantTides: ParsedTideEvent[] = [
+    ...parseTidesForDate(yesterdayStr),
     ...todayTides,
     ...tomorrowTides,
     ...dayAfterTomorrowTides,

@@ -107,9 +107,6 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
 
   // --- Configuration Setter ---
   public setConfig(config: MareesFranceCardConfig): void {
-    // setCardConfig will call _fetchData and _updateDeviceName, which are now on _dataManager
-    // So, ensure _dataManager is initialized before calling setCardConfig.
-    // The constructor already does this.
     setCardConfig(this, config);
   }
 
@@ -132,6 +129,8 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._graphInteractionManager?.disconnectObserver();
+    // Removes the window popstate listener; no history change since we are leaving.
+    this._calendarDialogManager?.closeCalendarDialog(true);
     // Popstate listener and touch listeners for calendar are handled by CalendarDialogManager.
     // The CalendarDialogManager handles its own listener cleanup when the dialog is closed.
 
@@ -181,7 +180,8 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
     //   and data hasn't been fetched yet (all data states are null/empty)
     //   and we are not currently in a loading state, then fetch data.
     //   This ensures data is loaded when the card first appears or if HA state is refreshed.
-    if (configChanged) {
+    const previousConfig = changedProperties.get('config') as MareesFranceCardConfig | undefined;
+    if (configChanged && previousConfig?.device_id !== this.config?.device_id) {
       this._dataManager?.fetchData();
     } else if (
       hassChanged &&
@@ -228,30 +228,6 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
       // If the dialog is not open, ensure any existing listeners are cleaned up
       // by passing null to the manager.
       this._calendarDialogManager?.setCalendarContentElement(null);
-    }
-  }
-
-  // --- Data Fetching Methods (delegated to DataManager) ---
-  // These methods are retained to satisfy CardInstanceForSetConfig.
-  // setCardConfig (from card-config.ts) calls these methods on the card instance.
-
-  public async _fetchData(): Promise<void> {
-    // Delegate to the DataManager instance
-    if (this._dataManager) {
-      await this._dataManager.fetchData();
-    } else {
-      // This case should ideally not happen if _dataManager is initialized in constructor
-      console.warn("MareesCard: _dataManager not initialized when attempting to call _fetchData.");
-    }
-  }
-
-  public _updateDeviceName(): void {
-    // Delegate to the DataManager instance
-    if (this._dataManager) {
-      this._dataManager.updateDeviceName();
-    } else {
-      // This case should ideally not happen
-      console.warn("MareesCard: _dataManager not initialized when attempting to call _updateDeviceName.");
     }
   }
 

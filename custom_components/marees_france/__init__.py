@@ -323,35 +323,8 @@ async def _get_water_levels_data(
         hass, WATERLEVELS_STORAGE_VERSION, WATERLEVELS_STORAGE_KEY
     )
 
+    # Old dates are pruned under the cache lock when fetched data is merged.
     cache = await store.async_load() or {}
-    needs_save = False
-    today_date = date.today()
-
-    if harbor_id in cache:
-        dates_to_prune = list(cache[harbor_id].keys())
-        for d_str in dates_to_prune:
-            try:
-                d_date = date.fromisoformat(d_str)
-                if d_date < today_date:
-                    del cache[harbor_id][d_str]
-                    needs_save = True
-                    _LOGGER.debug(
-                        "Marées France: Pruned old cache entry: %s for %s",
-                        d_str,
-                        harbor_id,
-                    )
-            except ValueError:
-                del cache[harbor_id][d_str]
-                needs_save = True
-                _LOGGER.warning(
-                    "Marées France: Removed cache entry with invalid date key: %s for %s",
-                    d_str,
-                    harbor_id,
-                )
-        if not cache[harbor_id]:
-            del cache[harbor_id]
-            needs_save = True
-
     cached_entry = cache.get(harbor_id, {}).get(date_str)
 
     if cached_entry is not None:
@@ -360,20 +333,14 @@ async def _get_water_levels_data(
             harbor_id,
             date_str,
         )
-        if needs_save:
-            await store.async_save(cache)
-            _LOGGER.debug("Marées France: Saved pruned cache during data fetch")
         return cached_entry
 
-    _LOGGER.warning(
-        "Marées France: Cache miss during data fetch for %s on %s. Fetching...",
+    # Expected for dates outside the prefetched window (e.g. from the calendar).
+    _LOGGER.debug(
+        "Marées France: Cache miss for water levels: %s on %s. Fetching...",
         harbor_id,
         date_str,
     )
-    if needs_save:
-        await store.async_save(cache)
-        _LOGGER.debug("Marées France: Saved pruned cache before fallback fetch")
-
     websession = async_get_clientsession(hass)
     fetched_data = await _async_fetch_and_store_water_level(
         hass, store, cache, harbor_id, date_str, websession=websession
@@ -1081,24 +1048,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     return unload_ok
-
-
-async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload a config entry.
-
-    This is typically called when the entry's options are updated. It unloads
-    and then sets up the entry again.
-
-    Args:
-        hass: The Home Assistant instance.
-        entry: The config entry to reload.
-    """
-    _LOGGER.debug("Marées France: Reloading Marées France entry: %s", entry.entry_id)
-    await async_unload_entry(hass, entry)
-    await async_setup_entry(hass, entry)
-    _LOGGER.debug(
-        "Marées France: Finished reloading Marées France entry: %s", entry.entry_id
-    )
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

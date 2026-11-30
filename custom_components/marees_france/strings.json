@@ -4,10 +4,9 @@
     "step": {
       "user": {
         "title": "Configure Marées France Harbor",
-        "description": "Select the harbor and the update frequency.",
+        "description": "Select the harbor.",
         "data": {
           "harbor_id": "Harbor Name",
-          "scan_interval": "Update interval (hours)",
           "harbor_min_depth": "Minimum Depth (meters)"
         },
         "data_description": {
@@ -25,18 +24,6 @@
       "cannot_connect": "Failed to connect to the SHOM service.",
       "unknown": "Unexpected error."
     }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Marées France Options",
-        "description": "Adjust the update frequency for this harbor.",
-        "data": {
-          "scan_interval": "Update interval (hours)"
-        }
-      }
-    },
-    "error": {}
   },
   "entity": {
     "sensor": {

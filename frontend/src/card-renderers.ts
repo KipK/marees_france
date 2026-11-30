@@ -67,8 +67,9 @@ export function renderNextTideStatus(card: CardInstanceForRenderers, nextTideInf
     detailParts.push(html`<span class="${coefClass}">Coef. ${coef}</span>`);
   }
   const today = toLocalDateString();
-  if (card._waterTempData && !("error" in card._waterTempData) && card._waterTempData[today] && card._waterTempData[today][0]) {
-    detailParts.push(`${card._waterTempData[today][0].temp.toFixed(1)} °C`);
+  const todayTemp = card._waterTempData && !("error" in card._waterTempData) ? card._waterTempData[today]?.[0]?.temp : undefined;
+  if (typeof todayTemp === 'number') {
+    detailParts.push(`${todayTemp.toFixed(1)} °C`);
   }
   return html`
     <div class="next-tide-status">

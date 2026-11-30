@@ -24,9 +24,6 @@ export interface CardInstanceForSetConfig {
   _isInitialLoading: boolean;
   // _isCalendarDialogOpen and _calendarSelectedMonth are now managed by CalendarDialogManager
   _deviceName: string | null;
-  // Methods that setConfig calls on the card instance
-  _fetchData: () => Promise<void>;
-  _updateDeviceName: () => void;
 }
 
 /**
@@ -46,9 +43,12 @@ export function setCardConfig(
       ) || 'Device required'
     );
   }
+  const deviceChanged = card.config?.device_id !== newConfig.device_id;
   card.config = newConfig; // Assign the validated config to the card instance
+  // Title, header or card type changes (e.g. typing in the editor) keep the data.
+  if (!deviceChanged) return;
 
-  // Initialize state properties on the card instance
+  // Reset state for the new device. The card's updated() fetches its data.
   card._selectedDay = toLocalDateString();
   card._waterLevels = null;
   card._tideData = null;
@@ -62,12 +62,6 @@ export function setCardConfig(
   // card._isCalendarDialogOpen = false; // Managed by CalendarDialogManager
   // card._calendarSelectedMonth = new Date(); // Managed by CalendarDialogManager
   card._deviceName = null;
-
-  // Fetch data immediately if hass is available on the card instance
-  if (card.hass) {
-    card._fetchData();
-    card._updateDeviceName();
-  }
 }
 
 /**

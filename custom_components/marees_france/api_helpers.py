@@ -556,7 +556,9 @@ async def _async_fetch_and_store_water_temp(
 
             for prevision in previsions:
                 prevision_date_str = prevision.get("datetime", "").split("T")[0]
-                if prevision_date_str == date_str and "teau" in prevision:
+                if prevision_date_str == date_str and isinstance(
+                    prevision.get("teau"), (int, float)
+                ):
                     daily_temps.append(
                         {
                             "datetime": prevision["datetime"],

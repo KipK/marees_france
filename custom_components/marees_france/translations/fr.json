@@ -7,7 +7,6 @@
         "description": "Sélectionnez le port",
         "data": {
           "harbor_id": "Nom du port",
-          "scan_interval": "Intervalle de mise à jour (heures)",
           "harbor_min_depth": "Profondeur minimale (mètres)"
         },
         "data_description": {
@@ -29,18 +28,6 @@
       "cannot_connect": "Impossible de se connecter au service du SHOM.",
       "unknown": "Erreur inattendue."
     }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Options Marées France",
-        "description": "Ajustez la fréquence de mise à jour pour ce port.",
-        "data": {
-          "scan_interval": "Intervalle de mise à jour (heures)"
-        }
-      }
-    },
-    "error": {}
   },
   "entity": {
     "sensor": {
