@@ -537,3 +537,68 @@ async def test_device_lookup_supports_old_and_new_home_assistant(
     registry.async_get.return_value = device
     with patch("custom_components.marees_france.dr.async_get", return_value=registry):
         assert await _get_device_and_harbor_id(hass, "device-id") == ("BREST", entry)
+
+
+async def test_current_height_uses_harbor_local_time(hass, entry, freezer):
+    """SHOM data is in harbor local time, not in the system or HA time zone."""
+    hass.config_entries.async_update_entry(
+        entry, data={**ENTRY_DATA, CONF_HARBOR_TIMEZONE: "UTC-10:00"}
+    )
+    # 2026-10-23 05:00 UTC is 2026-10-22 19:00 in the harbor (Polynesia).
+    freezer.move_to("2026-10-23 05:00:00+00:00")
+    stores = {key: Store(hass, 1, key) for key in STORE_KEYS}
+    await stores[TIDES_STORAGE_KEY].async_save(
+        {
+            "BREST": {
+                "2026-10-22": [
+                    ["tide.low", "16:00", "1.0", "---"],
+                    ["tide.high", "22:00", "3.0", "80"],
+                ]
+            }
+        }
+    )
+    await stores[WATERLEVELS_STORAGE_KEY].async_save(
+        {
+            "BREST": {
+                "2026-10-22": {
+                    "2026-10-22": [["18:00:00", "1.0"], ["20:00:00", "3.0"]]
+                },
+                "2026-10-23": {
+                    "2026-10-23": [["18:00:00", "9.0"], ["20:00:00", "9.0"]]
+                },
+            }
+        }
+    )
+    coordinator = MareesFranceUpdateCoordinator(hass, entry, *stores.values())
+    try:
+        data = await coordinator._async_update_data()
+    finally:
+        await coordinator.async_shutdown()
+
+    # 19:00 harbor time, halfway between 18:00 (1.0 m) and 20:00 (3.0 m).
+    assert data["now_data"]["current_height"] == pytest.approx(2.0)
+    assert data["now_data"]["tide_trend"] == "rising"
+
+
+async def test_websocket_returns_harbor_timezone(hass, entry, hass_ws_client):
+    """The card needs the harbor time zone to compute "now" like the backend."""
+    hass.config_entries.async_update_entry(
+        entry, data={**ENTRY_DATA, CONF_HARBOR_TIMEZONE: "UTC+04:00"}
+    )
+    with patch(
+        "custom_components.marees_france.api_helpers._async_fetch",
+        side_effect=successful_fetch,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await finish_fetches(hass.data[DOMAIN][entry.entry_id])
+        device = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)[
+            0
+        ]
+        client = await hass_ws_client(hass)
+        await client.send_json(
+            {"id": 1, "type": "marees_france/get_harbor_info", "device_id": device.id}
+        )
+        msg = await client.receive_json()
+        assert msg["success"]
+        assert msg["result"] == {"timezone": "UTC+04:00"}
+        assert await hass.config_entries.async_unload(entry.entry_id)

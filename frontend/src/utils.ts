@@ -28,13 +28,85 @@ export function parseLocalDate(dateStr: string): Date {
   return new Date(year, month - 1, day);
 }
 
+/** Current date and time in a harbor's time zone. */
+export interface HarborNow {
+  /** Harbor local date, YYYY-MM-DD. */
+  date: string;
+  /** Minutes since harbor local midnight. */
+  minutes: number;
+  /** Harbor wall-clock time encoded as a UTC timestamp, see `harborWallClockMs`. */
+  wallClockMs: number;
+}
+
+const FIXED_OFFSET_RE = /^UTC([+-])(\d{2}):(\d{2})$/;
+
+interface ClockParts { year: number; month: number; day: number; hour: number; minute: number; second: number; }
+
+function localParts(now: Date): ClockParts {
+  return {
+    year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate(),
+    hour: now.getHours(), minute: now.getMinutes(), second: now.getSeconds(),
+  };
+}
+
+function harborParts(timeZone: string | null, now: Date): ClockParts {
+  if (!timeZone) return localParts(now);
+  const fixed = FIXED_OFFSET_RE.exec(timeZone);
+  if (fixed) {
+    // "UTC+04:00": fixed offsets are not supported by Intl in every browser.
+    const sign = fixed[1] === '-' ? -1 : 1;
+    const offsetMinutes = sign * (Number(fixed[2]) * 60 + Number(fixed[3]));
+    const shifted = new Date(now.getTime() + offsetMinutes * 60000);
+    return {
+      year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate(),
+      hour: shifted.getUTCHours(), minute: shifted.getUTCMinutes(), second: shifted.getUTCSeconds(),
+    };
+  }
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(now);
+    const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value);
+    return {
+      year: get('year'), month: get('month'), day: get('day'),
+      hour: get('hour') % 24, minute: get('minute'), second: get('second'),
+    };
+  } catch {
+    return localParts(now); // Unknown time zone name
+  }
+}
+
 /**
- * Returns the local YYYY-MM-DD date `offset` days after `date`.
+ * Returns the current date and time in the harbor's time zone. SHOM dates
+ * and times are harbor local time, which differs from the browser's for
+ * overseas harbors. Without a time zone (not loaded yet), uses the browser's.
+ * @param timeZone IANA name ("Europe/Paris") or fixed offset ("UTC+04:00").
  */
-export function addDaysLocal(date: Date, offset: number): string {
-  const shifted = new Date(date);
-  shifted.setDate(shifted.getDate() + offset);
-  return toLocalDateString(shifted);
+export function harborNow(timeZone: string | null, now: Date = new Date()): HarborNow {
+  const p = harborParts(timeZone, now);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return {
+    date: `${p.year}-${pad(p.month)}-${pad(p.day)}`,
+    minutes: p.hour * 60 + p.minute,
+    wallClockMs: Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second),
+  };
+}
+
+/**
+ * Encodes a harbor local date and HH:MM time as a UTC timestamp, so that it
+ * can be compared with `harborNow().wallClockMs` whatever the browser's zone.
+ */
+export function harborWallClockMs(dateStr: string, time: string): number {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  return Date.UTC(year, month - 1, day, hour, minute);
+}
+
+/** Adds days to a YYYY-MM-DD date string. */
+export function addDaysToDateString(dateStr: string, offset: number): string {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + offset)).toISOString().slice(0, 10);
 }
 
 /**
@@ -80,7 +152,8 @@ export function getWeekdayShort3Letters(
  */
 export function getNextTideStatus(
   tideServiceData: GetTidesDataResponseData | null,
-  hass: HomeAssistant | null
+  hass: HomeAssistant | null,
+  harborTimeZone: string | null = null
 ): NextTideStatus | null {
   // Check if the main data object exists and is valid
   if (
@@ -95,13 +168,15 @@ export function getNextTideStatus(
   // Use the data directly (no wrapper)
   const tideData = tideServiceData as GetTidesDataResponseData;
 
-  const now = new Date();
-  const todayStr = toLocalDateString(now);
+  // Tide times are harbor local time: compare them with the harbor's clock.
+  const harborClock = harborNow(harborTimeZone);
+  const now = harborClock.wallClockMs;
+  const todayStr = harborClock.date;
   // Look back 1 day (last high tide before midnight) and ahead 2 days
   // (next tide early tomorrow).
-  const yesterdayStr = addDaysLocal(now, -1);
-  const tomorrowStr = addDaysLocal(now, 1);
-  const dayAfterTomorrowStr = addDaysLocal(now, 2);
+  const yesterdayStr = addDaysToDateString(todayStr, -1);
+  const tomorrowStr = addDaysToDateString(todayStr, 1);
+  const dayAfterTomorrowStr = addDaysToDateString(todayStr, 2);
 
   // Helper function to parse the new array format for a given date
   const parseTidesForDate = (dateStr: string): ParsedTideEvent[] => {
@@ -134,7 +209,7 @@ export function getNextTideStatus(
             height: height,
             coefficient: coefficient,
             date: dateStr, // Add date for constructing dateTime
-            dateTime: new Date(`${dateStr}T${time}:00`), // Construct Date object
+            dateTime: new Date(harborWallClockMs(dateStr, time)), // Harbor wall clock, see harborWallClockMs
           };
         } catch (e) {
           console.error(`Error parsing date/time: ${dateStr}T${time}:00`, e);
@@ -164,7 +239,7 @@ export function getNextTideStatus(
 
   // Find the first tide strictly after 'now'
   for (let i = 0; i < allRelevantTides.length; i++) {
-    if (allRelevantTides[i].dateTime > now) {
+    if (allRelevantTides[i].dateTime.getTime() > now) {
       nextTide = allRelevantTides[i];
       // The tide immediately before this 'nextTide' is the 'previousTide' relative to now
       if (i > 0) {
@@ -200,7 +275,7 @@ export function getNextTideStatus(
   if (isRising) {
     // Find the next high tide after now
     const nextHighTide = allRelevantTides.find(
-      (tide) => tide.dateTime > now && tide.type === 'high'
+      (tide) => tide.dateTime.getTime() > now && tide.type === 'high'
     );
     if (nextHighTide) {
       displayCoefficient = nextHighTide.coefficient;
@@ -210,7 +285,7 @@ export function getNextTideStatus(
     const previousHighTide = allRelevantTides
       .slice()
       .reverse()
-      .find((tide) => tide.dateTime <= now && tide.type === 'high');
+      .find((tide) => tide.dateTime.getTime() <= now && tide.type === 'high');
     if (previousHighTide) {
       displayCoefficient = previousHighTide.coefficient;
     } else if (previousTide && previousTide.type === 'high') {

@@ -16,7 +16,7 @@ import {
   GetHarborMinDepthResponseData,
 } from "./types";
 import { localizeCard } from './localize';
-import { toLocalDateString } from './utils';
+import { toLocalDateString, harborNow } from './utils';
 
 // Interface for the card instance properties and methods DataManager needs.
 export interface CardInstanceForDataManager {
@@ -28,6 +28,8 @@ export interface CardInstanceForDataManager {
   _coefficientsData: GetCoefficientsDataResponseData | { error: string } | null;
   _waterTempData: GetWaterTempResponseData | { error: string } | null;
   _harborMinDepth: GetHarborMinDepthResponseData | { error: string } | null;
+  _harborTimezone: string | null;
+  _dataDay: string;
   _isLoadingWater: boolean;
   _isLoadingTides: boolean;
   _isLoadingCoefficients: boolean;
@@ -87,6 +89,16 @@ export class DataManager {
     this.card._coefficientsData = null;
     this.card._harborMinDepth = null;
     this.card.requestUpdate(); // Ensure loading states are reflected
+
+    // SHOM dates are harbor local dates: load the time zone before choosing the day.
+    if (!(await this.fetchHarborTimezone())) return; // A newer fetchData() took over
+    const today = harborNow(this.card._harborTimezone).date;
+    this.card._dataDay = today;
+    // The default "today" was computed in the browser's time zone, and a day in
+    // the past is no longer in the tabs after midnight.
+    if (this.card._selectedDay === toLocalDateString() || this.card._selectedDay < today) {
+      this.card._selectedDay = today;
+    }
 
     try {
       await Promise.all([
@@ -258,9 +270,8 @@ export class DataManager {
     }
 
     try {
-      const today = new Date();
-      const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-      const startDateStr = toLocalDateString(firstDayOfMonth);
+      // First day of the harbor's current month
+      const startDateStr = `${harborNow(this.card._harborTimezone).date.slice(0, 8)}01`;
 
       const response = await this.callWebsocketCommand<GetCoefficientsDataResponseData>(
         'marees_france/get_coefficients_data',
@@ -354,6 +365,28 @@ export class DataManager {
     }
   }
 
+
+  /**
+   * Loads the harbor's time zone. Falls back to the browser's time zone with
+   * an older backend that lacks the command.
+   * @returns False if a newer call started meanwhile.
+   */
+  private async fetchHarborTimezone(): Promise<boolean> {
+    const isCurrent = this.beginRequest('harborInfo');
+    let timezone: string | null = null;
+    try {
+      const info = await this.callWebsocketCommand<{ timezone?: string }>(
+        'marees_france/get_harbor_info',
+        { device_id: this.card.config.device_id }
+      );
+      timezone = info?.timezone ?? null;
+    } catch (error) {
+      console.warn('Marees Card (DataManager): Harbor time zone unavailable, using the browser time zone.', error);
+    }
+    if (!isCurrent()) return false;
+    this.card._harborTimezone = timezone;
+    return true;
+  }
 
   /**
    * Retries after a tide data error. Once tides load, reloads the other data,

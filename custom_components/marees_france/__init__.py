@@ -45,6 +45,7 @@ from .const import (
     CONF_HARBOR_ID,
     CONF_HARBOR_MIN_DEPTH,
     CONF_HARBOR_NAME,
+    CONF_HARBOR_TIMEZONE,
     DATE_FORMAT,
     DOMAIN,
     HARBORMINDEPTH_STORAGE_KEY,
@@ -68,7 +69,7 @@ from .const import (
 )
 from .coordinator import MareesFranceUpdateCoordinator
 from .frontend import JSModuleRegistration
-from .harbor_timezone import harbor_timezone_from_properties
+from .harbor_timezone import DEFAULT_HARBOR_TIMEZONE, harbor_timezone_from_properties
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -281,6 +282,13 @@ WS_GET_HARBOR_MIN_DEPTH_SCHEMA = websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.exten
     }
 )
 
+WS_GET_HARBOR_INFO_SCHEMA = websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    {
+        vol.Required("type"): "marees_france/get_harbor_info",
+        vol.Required("device_id"): cv.string,
+    }
+)
+
 WS_GET_VERSION_SCHEMA = websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
     {
         vol.Required("type"): "marees_france/version",
@@ -485,6 +493,22 @@ async def ws_handle_get_harbor_min_depth(
     except Exception as err:
         _LOGGER.exception("Unexpected error in websocket get_harbor_min_depth")
         connection.send_error(msg["id"], "unknown_error", str(err))
+
+
+@websocket_api.async_response
+async def ws_handle_get_harbor_info(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Return the harbor's time zone: SHOM dates and times are harbor local time.
+
+    The value is an IANA name ("Europe/Paris") or a fixed offset ("UTC+04:00").
+    """
+    try:
+        _, entry = await _get_device_and_harbor_id(hass, msg["device_id"])
+        timezone_name = entry.data.get(CONF_HARBOR_TIMEZONE) or DEFAULT_HARBOR_TIMEZONE
+        connection.send_result(msg["id"], {"timezone": timezone_name})
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "home_assistant_error", str(err))
 
 
 @websocket_api.async_response
@@ -1008,6 +1032,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "marees_france/get_harbor_min_depth",
         ws_handle_get_harbor_min_depth,
         WS_GET_HARBOR_MIN_DEPTH_SCHEMA,
+    )
+    websocket_api.async_register_command(
+        hass,
+        "marees_france/get_harbor_info",
+        ws_handle_get_harbor_info,
+        WS_GET_HARBOR_INFO_SCHEMA,
     )
     websocket_api.async_register_command(
         hass,

@@ -177,11 +177,15 @@ async def _async_merge_harbor_cache(
         current = dict(current) if isinstance(current, dict) else {}
         harbor_cache = current.get(harbor_id, {})
         harbor_cache = dict(harbor_cache) if isinstance(harbor_cache, dict) else {}
+        # One extra day of margin: the system date can be one day ahead of the
+        # harbor's local date (e.g. Home Assistant in Paris, harbor in
+        # Polynesia), and today's harbor data must not be pruned.
+        harbor_today_min = date.today() - timedelta(days=1)
         earliest = {
-            TIDES_STORAGE_KEY: date.today() - timedelta(days=1),
-            COEFF_STORAGE_KEY: date.today().replace(day=1),
-            WATERLEVELS_STORAGE_KEY: date.today(),
-            WATERTEMP_STORAGE_KEY: date.today(),
+            TIDES_STORAGE_KEY: harbor_today_min - timedelta(days=1),
+            COEFF_STORAGE_KEY: harbor_today_min.replace(day=1),
+            WATERLEVELS_STORAGE_KEY: harbor_today_min,
+            WATERTEMP_STORAGE_KEY: harbor_today_min,
         }.get(store.key)
         if earliest is not None:
             for key in list(harbor_cache):
@@ -512,8 +516,12 @@ async def _async_fetch_and_store_water_temp(
     lat: str,
     lon: str,
     websession: aiohttp.ClientSession | None = None,
+    today: date | None = None,
 ) -> bool:
-    """Fetch water temperature data, validate, store in cache, and save."""
+    """Fetch water temperature data, validate, store in cache, and save.
+
+    `today` is the harbor's local date (defaults to the system date).
+    """
     url = WATERTEMP_URL_TEMPLATE.format(lat=lat, lon=lon)
     session = websession or async_get_clientsession(hass)
     timeout_seconds = 30
@@ -548,7 +556,7 @@ async def _async_fetch_and_store_water_temp(
     try:
         harbor_cache = {}
 
-        today = date.today()
+        today = today or date.today()
         for i in range(7):
             current_date = today + timedelta(days=i)
             date_str = current_date.strftime(DATE_FORMAT)

@@ -1,6 +1,6 @@
 import { SVG, Svg, Element as SvgElement, Circle, G, Rect, Text, Path, Line } from '@svgdotjs/svg.js';
 import { localizeCard } from './localize';
-import { toLocalDateString } from './utils';
+import { harborNow } from './utils';
 import {
   HomeAssistant,
   GetTidesDataResponseData,
@@ -230,6 +230,7 @@ export class GraphRenderer {
     waterTemp: GetWaterTempResponseData | null,
     selectedDay: string,
     harborMinDepth: GetHarborMinDepthResponseData | null,
+    harborTimeZone: string | null = null,
   ): void {
     if (!this.svgDraw || !this.svgContainer || !this.hass) return;
     this.svgDraw.clear();
@@ -242,7 +243,6 @@ export class GraphRenderer {
     this.tooltipBottomSvgY = null;
     const viewBoxWidth = 500;
     const viewBoxHeight = 190;
-    const locale = this.hass.language || 'en';
 
     if (!tideData || typeof tideData !== 'object' || ('error' in tideData && tideData.error)) {
       const msg = !tideData || !('error' in tideData) ? 'no_tide_data' : `Tide Error: ${tideData.error}`;
@@ -348,8 +348,10 @@ export class GraphRenderer {
     var currentDepth: number | null = null;
 
     //Compute current depth & temperature (interpolate)
-    const now = new Date();
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    // Water level times are harbor local time
+    const harborClock = harborNow(harborTimeZone);
+    const currentMinutes = harborClock.minutes;
+    const currentTimeStr = `${String(Math.floor(currentMinutes / 60)).padStart(2, '0')}:${String(currentMinutes % 60).padStart(2, '0')}`;
 
     //pathCurve is the main height curve line (always drawn)
     const pathCurve = this.pointsData.map(p => `L ${this._timeToX(p.totalMinutes).toFixed(2)} ${this._heightToY(p.heightNum).toFixed(2)}`).join(' ').replace('L', 'M');
@@ -362,10 +364,10 @@ export class GraphRenderer {
     if (this.curveMinMinutes <= currentMinutes && currentMinutes <= this.curveMaxMinutes) {
       currentDepth = this._interpolateHeight(currentMinutes); //Compute current depth
 
-      if (selectedDay === toLocalDateString(now) && currentDepth !== null) {
+      if (selectedDay === harborClock.date && currentDepth !== null) {
         //If selected day == current : compute current temp & TimeMarkerData position.
         const t = this._interpolateWaterTemp(currentMinutes);
-        this.currentTimeMarkerData = { x: this._timeToX(currentMinutes), y: this._heightToY(currentDepth), timeStr: now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }), heightStr: currentDepth.toFixed(2), totalMinutes: currentMinutes, height: currentDepth, water_temp: t ?? undefined };
+        this.currentTimeMarkerData = { x: this._timeToX(currentMinutes), y: this._heightToY(currentDepth), timeStr: currentTimeStr, heightStr: currentDepth.toFixed(2), totalMinutes: currentMinutes, height: currentDepth, water_temp: t ?? undefined };
 
         //Temporary path to show max between current depth and actual curve (to avoid area above current depth)
         const pathCurveMax = this.pointsData.map(p => `L ${this._timeToX(p.totalMinutes).toFixed(2)} ${this._heightToY(Math.max(currentDepth!, p.heightNum)).toFixed(2)}`).join(' ').replace('L', 'M');

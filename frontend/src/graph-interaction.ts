@@ -21,6 +21,7 @@ export interface CardInstanceForGraphManager {
   _tideData: GetTidesDataResponseData | { error: string } | null;
   _waterTempData: GetWaterTempResponseData | { error: string } | null;
   _harborMinDepth: GetHarborMinDepthResponseData | { error: string } | null;
+  _harborTimezone: string | null;
   _isLoadingWater: boolean;
   _isLoadingTides: boolean;
   _isLoadingWaterTemp: boolean;
@@ -104,6 +105,7 @@ export class GraphInteractionManager implements TooltipDelegate {
           waterTempDataValid ? (this.card._waterTempData as GetWaterTempResponseData) : null,
           this.card._selectedDay,
           harborMinDepthDataValid ? (this.card._harborMinDepth as GetHarborMinDepthResponseData) : null,
+          this.card._harborTimezone,
         );
         this.graphRenderer.refreshDimensionsAndScale();
       } catch (e) {

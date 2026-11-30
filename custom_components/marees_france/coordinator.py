@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 import aiohttp
@@ -114,6 +114,8 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._retry_delays: dict[str, float] = {}
         self._availability = async_get_availability(hass)
         self.options = dict(entry.options)
+        self._harbor_tz: tzinfo | None = None
+        self._harbor_tz_name: str | None = None
 
         update_interval = timedelta(minutes=5)  # Frequent updates for water levels
 
@@ -208,9 +210,25 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                 self._fetch_timers[source] = async_call_later(self.hass, delay, _retry)
 
+    async def _async_harbor_now(self) -> datetime:
+        """Return the current time in the harbor's time zone.
+
+        SHOM dates and times are in harbor local time, which differs from the
+        Home Assistant (or system) time zone for overseas harbors and on
+        systems running in UTC.
+        """
+        tz_name = self.config_entry.data.get(CONF_HARBOR_TIMEZONE)
+        if self._harbor_tz is None or tz_name != self._harbor_tz_name:
+            # Reading the time zone database is blocking I/O.
+            self._harbor_tz = await self.hass.async_add_executor_job(
+                get_harbor_tzinfo, tz_name
+            )
+            self._harbor_tz_name = tz_name
+        return dt_util.utcnow().astimezone(self._harbor_tz)
+
     async def _async_fetch_source(self, source: str) -> bool | None:
         """Fill gaps in one cache without waiting for another provider."""
-        today = date.today()
+        today = (await self._async_harbor_now()).date()
         if source == "harbor metadata":
             data = self.config_entry.data
             if (
@@ -260,7 +278,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         cache = await store.async_load() or {}
         cache = dict(cache) if isinstance(cache, dict) else {}
-        harbor_cache = self._valid_harbor_cache(cache, source)
+        harbor_cache = self._valid_harbor_cache(cache, source, today)
         missing = [
             (start + timedelta(days=i)).strftime(DATE_FORMAT)
             for i in range(days)
@@ -299,6 +317,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 lat,
                 lon,
                 websession=self.websession,
+                today=today,
             )
         for date_str in missing:
             if not await _async_fetch_and_store_water_level(
@@ -313,7 +332,9 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.async_refresh()
         return True
 
-    def _valid_harbor_cache(self, cache: Any, source: str) -> dict[str, Any]:
+    def _valid_harbor_cache(
+        self, cache: Any, source: str, today: date
+    ) -> dict[str, Any]:
         """Ignore invalid or expired dates without destroying other cached data."""
         if not isinstance(cache, dict):
             return {}
@@ -321,9 +342,9 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not isinstance(harbor_cache, dict):
             return {}
         result = {}
-        earliest = date.today() - timedelta(days=1 if source == "tides" else 0)
+        earliest = today - timedelta(days=1 if source == "tides" else 0)
         if source == "coefficients":
-            earliest = date.today().replace(day=1)
+            earliest = today.replace(day=1)
         for key, value in harbor_cache.items():
             try:
                 if date.fromisoformat(key) < earliest:
@@ -367,23 +388,25 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Process cached data only; network I/O belongs to background workers."""
+        now_harbor = await self._async_harbor_now()
+        today = now_harbor.date()
         try:
             harbor_tides_cache = self._valid_harbor_cache(
-                await self.tides_store.async_load(), "tides"
+                await self.tides_store.async_load(), "tides", today
             )
             harbor_coeff_cache = self._valid_harbor_cache(
-                await self.coeff_store.async_load(), "coefficients"
+                await self.coeff_store.async_load(), "coefficients", today
             )
             harbor_water_level_cache = self._valid_harbor_cache(
-                await self.water_level_store.async_load(), "water levels"
+                await self.water_level_store.async_load(), "water levels", today
             )
             harbor_watertemp_cache = self._valid_harbor_cache(
-                await self.watertemp_store.async_load(), "water temperature"
+                await self.watertemp_store.async_load(), "water temperature", today
             )
         except Exception as err:
             raise UpdateFailed(f"Failed to load cache: {err}") from err
 
-        today_str = date.today().strftime(DATE_FORMAT)
+        today_str = today.strftime(DATE_FORMAT)
         tides_data_for_parser = harbor_tides_cache
         coeff_data_for_parser = harbor_coeff_cache
         water_level_data_for_parser = harbor_water_level_cache.get(today_str)
@@ -403,6 +426,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 coeff_data_for_parser,
                 water_level_data_for_parser,
                 harbor_watertemp_cache,
+                now_harbor,
             )
         except Exception as err:
             _LOGGER.exception(
@@ -493,6 +517,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         coeff_raw_data: dict[str, list[str]],
         water_level_raw_data: dict[str, list[list[str]]] | None,
         water_temp_raw_data: dict[str, list[dict[str, Any]]] | None,
+        now_harbor: datetime,
     ) -> dict[str, Any]:
         """Parse raw tide, coefficient, and water level data into a structured format.
         This method takes the raw data fetched from the SHOM API (via cache)
@@ -513,6 +538,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                   `{date_str: [[timestamp_str, height_str], ...]}`.
                                   Can be None if not available.
             water_temp_raw_data: Raw water temperature data. Can be None.
+            now_harbor: The current time in the harbor's time zone.
         Returns:
             A dictionary containing parsed and processed tide information.
         """
@@ -520,9 +546,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         last_update_iso = now_utc.isoformat()
 
         all_tides_flat: list[dict[str, Any]] = []
-        harbor_tz = await self.hass.async_add_executor_job(
-            get_harbor_tzinfo, self.config_entry.data.get(CONF_HARBOR_TIMEZONE)
-        )
+        harbor_tz = self._harbor_tz
 
         for day_str, tides in tides_raw_data.items():
             for tide_info in tides:
@@ -659,12 +683,11 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ATTR_COEFFICIENT: next_tide_event["coefficient"],
                 }
 
-        # Keep water height calculation, but simplify water temp handling.
-        today_str_key = date.today().strftime(DATE_FORMAT)
+        # Water levels and temperatures are keyed by harbor local date and time.
+        today_str_key = now_harbor.strftime(DATE_FORMAT)
 
         if now_data:
-            now_local = dt_util.now()
-            currentMinutes = now_local.hour * 60 + now_local.minute
+            currentMinutes = now_harbor.hour * 60 + now_harbor.minute
 
             now_data[ATTR_CURRENT_HEIGHT] = await self._interpolateHeight(
                 currentMinutes
@@ -680,7 +703,7 @@ class MareesFranceUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         next_neap_coeff = None
         found_spring = False
         found_neap = False
-        today_str_compare = now_utc.strftime(DATE_FORMAT)
+        today_str_compare = today_str_key
         sorted_coeff_dates = sorted(coeff_raw_data.keys())
 
         for day_str in sorted_coeff_dates:

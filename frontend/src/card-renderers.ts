@@ -16,7 +16,7 @@ import {
   GetHarborMinDepthResponseData
 } from './types';
 import { localizeCard } from './localize';
-import { toLocalDateString, parseLocalDate } from './utils';
+import { harborNow, parseLocalDate } from './utils';
 import { CalendarDialogManager } from './calendar-dialog'; // For opening dialog
 
 // Interface for the card instance properties and methods that renderers need.
@@ -30,6 +30,7 @@ export interface CardInstanceForRenderers {
   _tideData: GetTidesDataResponseData | { error: string } | null; // For nextTideInfo
   _waterTempData: GetWaterTempResponseData | { error: string } | null;
   _harborMinDepth: GetHarborMinDepthResponseData | { error: string } | null;
+  _harborTimezone: string | null;
   _isLoadingWaterTemp: boolean;
   _isGraphOverlayVisible: boolean;
   // Methods
@@ -66,7 +67,7 @@ export function renderNextTideStatus(card: CardInstanceForRenderers, nextTideInf
     const coefClass = coef >= 100 ? 'warning-coef' : '';
     detailParts.push(html`<span class="${coefClass}">Coef. ${coef}</span>`);
   }
-  const today = toLocalDateString();
+  const today = harborNow(card._harborTimezone).date;
   const todayTemp = card._waterTempData && !("error" in card._waterTempData) ? card._waterTempData[today]?.[0]?.temp : undefined;
   if (typeof todayTemp === 'number') {
     detailParts.push(`${todayTemp.toFixed(1)} °C`);

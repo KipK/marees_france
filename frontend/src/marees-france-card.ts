@@ -1,7 +1,7 @@
 import { LitElement, html, PropertyValues, TemplateResult, nothing } from 'lit';
 import { customElement, state, property } from 'lit/decorators.js';
 import { localizeCard } from './localize';
-import { getNextTideStatus, toLocalDateString, addDaysLocal } from './utils';
+import { getNextTideStatus, toLocalDateString, harborNow, addDaysToDateString } from './utils';
 import {
   HomeAssistant,
   MareesFranceCardConfig,
@@ -52,6 +52,10 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
   @state() _coefficientsData: GetCoefficientsDataResponseData | { error: string } | null = null;
   @state() _waterTempData: GetWaterTempResponseData | { error: string } | null = null;
   @state() _harborMinDepth: GetHarborMinDepthResponseData | { error: string } | null = null;
+  /** Harbor time zone (SHOM dates and times are harbor local time); null until loaded. */
+  @state() _harborTimezone: string | null = null;
+  /** Harbor date the data was loaded for; a new date triggers a reload. */
+  public _dataDay: string = '';
   @state() _isLoadingWater: boolean = true;
   @state() _isLoadingTides: boolean = true;
   @state() _isLoadingCoefficients: boolean = true;
@@ -75,7 +79,6 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
   private _backendVersion: string | null = null;
   private _versionCheckDone: boolean = false;
   private _updateIntervalId: ReturnType<typeof setInterval> | null = null;
-  private _lastKnownToday: string = toLocalDateString();
 
   constructor() {
     super();
@@ -149,13 +152,8 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
    */
   private _onTick(): void {
     this._now = Date.now();
-    const today = toLocalDateString();
-    if (today !== this._lastKnownToday) {
-      this._lastKnownToday = today;
-      if (this._selectedDay < today) {
-        this._selectedDay = today;
-      }
-      this._dataManager?.fetchData();
+    if (this._dataDay && harborNow(this._harborTimezone).date !== this._dataDay) {
+      this._dataManager?.fetchData(); // Also moves the selected day forward
       return;
     }
     if (this._tideData && 'error' in this._tideData && !this._isLoadingTides) {
@@ -379,10 +377,10 @@ export class MareesFranceCard extends LitElement implements CardInstanceForSetCo
 
     // Data is valid, proceed with rendering
     const tideDataForStatus = this._tideData as GetTidesDataResponseData; // Safe cast after checks
-    const nextTideInfo: NextTideStatus | null = getNextTideStatus(tideDataForStatus, this.hass);
+    const nextTideInfo: NextTideStatus | null = getNextTideStatus(tideDataForStatus, this.hass, this._harborTimezone);
     const locale = this.hass.language || 'en';
-    const today = new Date();
-    const dayLabels = Array.from({ length: 7 }, (_, i) => addDaysLocal(today, i));
+    const today = harborNow(this._harborTimezone).date;
+    const dayLabels = Array.from({ length: 7 }, (_, i) => addDaysToDateString(today, i));
 
     return html`
       <ha-card>
