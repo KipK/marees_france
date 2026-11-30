@@ -51,6 +51,7 @@ export class DataManager {
   private _minDepthDeviceId: string | null = null;
   private _minDepthEntityId: string | null = null;
   private _lastMinDepthState: string | undefined;
+  private _requestIds: Record<string, number> = {};
 
   constructor(cardInstance: CardInstanceForDataManager) {
     this.card = cardInstance;
@@ -101,6 +102,17 @@ export class DataManager {
   }
 
   /**
+   * Starts a request of the given kind. The returned function tells whether
+   * it is still the latest one: a slower, older response (another day or
+   * device) must not overwrite the data of a newer request.
+   */
+  private beginRequest(kind: string): () => boolean {
+    const id = (this._requestIds[kind] ?? 0) + 1;
+    this._requestIds[kind] = id;
+    return () => this._requestIds[kind] === id;
+  }
+
+  /**
    * Calls the specified Marées France websocket command and returns response data.
    */
   private async callWebsocketCommand<T>(
@@ -140,6 +152,7 @@ export class DataManager {
    * Updates loading state and water level data on the card.
    */
   public async fetchWaterLevels(): Promise<void> {
+    const isCurrent = this.beginRequest('waterLevels');
     this.card._isLoadingWater = true;
     this.card.requestUpdate();
 
@@ -159,6 +172,7 @@ export class DataManager {
           date: this.card._selectedDay
         }
       );
+      if (!isCurrent()) return;
 
       if (response && typeof response === 'object' && !('error' in response)) {
         this.card._waterLevels = response;
@@ -168,12 +182,15 @@ export class DataManager {
         this.card._waterLevels = { error: typeof errorMsg === 'string' ? errorMsg : 'Invalid data structure' };
       }
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       console.error('Marees Card (DataManager): Error calling get_water_levels:', error);
       this.card._waterLevels = { error: error instanceof Error ? error.message : 'Service call failed' };
     } finally {
-      this.card._isLoadingWater = false;
-      this.updateInitialLoadingFlag();
-      this.card.requestUpdate();
+      if (isCurrent()) {
+        this.card._isLoadingWater = false;
+        this.updateInitialLoadingFlag();
+        this.card.requestUpdate();
+      }
     }
   }
 
@@ -182,6 +199,7 @@ export class DataManager {
    * Updates loading state and tide data on the card instance.
    */
   public async fetchTideData(): Promise<void> {
+    const isCurrent = this.beginRequest('tides');
     this.card._isLoadingTides = true;
     this.card.requestUpdate();
 
@@ -200,6 +218,7 @@ export class DataManager {
           device_id: this.card.config.device_id
         }
       );
+      if (!isCurrent()) return;
 
       if (response && typeof response === 'object' && !('error' in response)) {
         this.card._tideData = response;
@@ -209,12 +228,15 @@ export class DataManager {
         this.card._tideData = { error: typeof errorMsg === 'string' ? errorMsg : 'Invalid data structure' };
       }
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       console.error('Marees Card (DataManager): Error calling get_tides_data:', error);
       this.card._tideData = { error: error instanceof Error ? error.message : 'Service call failed' };
     } finally {
-      this.card._isLoadingTides = false;
-      this.updateInitialLoadingFlag();
-      this.card.requestUpdate();
+      if (isCurrent()) {
+        this.card._isLoadingTides = false;
+        this.updateInitialLoadingFlag();
+        this.card.requestUpdate();
+      }
     }
   }
 
@@ -223,6 +245,7 @@ export class DataManager {
    * Updates loading state and coefficients data on the card instance.
    */
   public async fetchCoefficientsData(): Promise<void> {
+    const isCurrent = this.beginRequest('coefficients');
     this.card._isLoadingCoefficients = true;
     this.card.requestUpdate();
 
@@ -247,6 +270,7 @@ export class DataManager {
           days: 365
         }
       );
+      if (!isCurrent()) return;
 
       if (response && typeof response === 'object' && !('error' in response)) {
         if (Object.keys(response).length === 0) {
@@ -261,18 +285,22 @@ export class DataManager {
         this.card._coefficientsData = { error: typeof errorMsg === 'string' ? errorMsg : 'Invalid data structure' };
       }
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       console.error('Marees Card (DataManager): Error calling get_coefficients_data:', error);
       this.card._coefficientsData = { error: error instanceof Error ? error.message : 'Service call failed' };
     } finally {
-      this.card._isLoadingCoefficients = false;
-      this.updateInitialLoadingFlag();
-      this.card.requestUpdate();
+      if (isCurrent()) {
+        this.card._isLoadingCoefficients = false;
+        this.updateInitialLoadingFlag();
+        this.card.requestUpdate();
+      }
     }
   }
 
   public async fetchWaterTemp(): Promise<void> {
     if (!this.card.config.device_id) return;
 
+    const isCurrent = this.beginRequest('waterTemp');
     this.card._isLoadingWaterTemp = true;
     this.card.requestUpdate();
 
@@ -283,14 +311,18 @@ export class DataManager {
           device_id: this.card.config.device_id,
         }
       );
+      if (!isCurrent()) return;
       this.card._waterTempData = waterTemp as GetWaterTempResponseData;
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Error fetching water temperature:", error);
       this.card._waterTempData = { error: (error as Error).message };
     } finally {
-      this.card._isLoadingWaterTemp = false;
-      this.updateInitialLoadingFlag();
-      this.card.requestUpdate();
+      if (isCurrent()) {
+        this.card._isLoadingWaterTemp = false;
+        this.updateInitialLoadingFlag();
+        this.card.requestUpdate();
+      }
     }
   }
 
@@ -298,6 +330,7 @@ export class DataManager {
     if (!this.card.config.device_id) return;
     if (this.card._isLoadingHarborMinDepth) return;
 
+    const isCurrent = this.beginRequest('harborMinDepth');
     this.card._isLoadingHarborMinDepth = true;
 
     try {
@@ -307,13 +340,17 @@ export class DataManager {
           device_id: this.card.config.device_id,
         }
       );
+      if (!isCurrent()) return;
       this.card._harborMinDepth = harborMinDepth as GetHarborMinDepthResponseData;
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Error fetching harbor Min Depth:", error);
       this.card._harborMinDepth = { error: (error as Error).message };
     } finally {
-      this.card._isLoadingHarborMinDepth = false;
-      this.updateInitialLoadingFlag();
+      if (isCurrent()) {
+        this.card._isLoadingHarborMinDepth = false;
+        this.updateInitialLoadingFlag();
+      }
     }
   }
 
