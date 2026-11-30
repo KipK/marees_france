@@ -7,10 +7,9 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import fetch_harbors  # fetch_harbors is defined in __init__.py
+from . import CannotConnect, fetch_harbors
 from .const import (
     CONF_HARBOR_ID,
     CONF_HARBOR_LAT,
@@ -24,16 +23,6 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-class CannotConnect(HomeAssistantError):
-    """Error to indicate we cannot connect to the SHOM API."""
-
-
-class InvalidAuth(
-    HomeAssistantError
-):  # Not currently used, but good for future API changes.
-    """Error to indicate there is invalid authentication."""
 
 
 class MareesFranceConfigFlow(ConfigFlow, domain=DOMAIN):

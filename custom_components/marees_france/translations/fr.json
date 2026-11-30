@@ -20,14 +20,14 @@
       }
     },
     "error": {
-      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "cannot_connect": "Impossible de se connecter au service du SHOM.",
+      "unknown": "Erreur inattendue.",
       "invalid_harbor": "Le port sélectionné est invalide. Veuillez choisir dans la liste."
     },
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
-      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "already_configured": "Ce port est déjà configuré.",
+      "cannot_connect": "Impossible de se connecter au service du SHOM.",
+      "unknown": "Erreur inattendue."
     }
   },
   "options": {

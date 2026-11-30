@@ -1,17 +1,18 @@
 """Test the Marees France config flow."""
 
-from unittest.mock import AsyncMock, patch
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.marees_france.config_flow import (
-    CannotConnect,
-    MareesFranceConfigFlow,
-)
+from custom_components.marees_france import CannotConnect
+from custom_components.marees_france.config_flow import MareesFranceConfigFlow
 from custom_components.marees_france.const import (
     CONF_HARBOR_ID,
     CONF_HARBOR_LAT,
@@ -142,6 +143,44 @@ async def test_async_step_user_cannot_connect(
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "cannot_connect"
     mock_fetch_harbors.assert_called_once()
+
+
+async def test_async_step_user_network_error_aborts_cannot_connect(
+    hass: HomeAssistant,
+) -> None:
+    """A real network failure inside fetch_harbors must abort with cannot_connect."""
+    websession = MagicMock()
+    websession.get.side_effect = aiohttp.ClientConnectionError(
+        "Timeout while contacting DNS servers"
+    )
+
+    with patch(
+        "custom_components.marees_france.config_flow.async_get_clientsession",
+        return_value=websession,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "cannot_connect"
+    websession.get.assert_called_once()
+
+
+def test_translations_have_no_unresolved_key_references() -> None:
+    """Custom integrations cannot use [%key:...] references: HA shows them verbatim."""
+    integration_dir = (
+        Path(__file__).parent.parent / "custom_components" / "marees_france"
+    )
+    files = [
+        integration_dir / "strings.json",
+        *integration_dir.glob("translations/*.json"),
+    ]
+    for path in files:
+        content = path.read_text(encoding="utf-8")
+        json.loads(content)
+        assert "[%key:" not in content, f"Unresolved key reference in {path.name}"
 
 
 async def test_async_step_user_unknown_error(
